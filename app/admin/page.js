@@ -6,7 +6,7 @@ import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSeasons } from '@/hooks/useSeasons';
 import { useSettings } from '@/hooks/useSettings';
-import { isRankedPosition, RANKED_PLAYER_COUNT, todayISO } from '@/lib/scoring';
+import { isRankedPosition, normalizePlayerName, RANKED_PLAYER_COUNT, todayISO } from '@/lib/scoring';
 import { db, auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -24,7 +24,7 @@ const ACCENT_COLORS = [
 function AdminContent({ editId }) {
   const { isAdmin, loading: authLoading } = useAuth();
   const { games } = useGames();
-  const { players, addPlayer, removePlayer, updatePlayerPhoto } = usePlayers();
+  const { players, loading: playersLoading, addPlayer, setPlayerArchived, updatePlayerPhoto } = usePlayers();
   const { seasons, addSeason } = useSeasons();
   const { settings, saveSettings } = useSettings();
   const router = useRouter();
@@ -36,6 +36,8 @@ function AdminContent({ editId }) {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
   const [newPlayerName, setNewPlayerName] = useState('');
+  const [addingPlayer, setAddingPlayer] = useState(false);
+  const [archivingPlayer, setArchivingPlayer] = useState(null);
   const [newSeasonName, setNewSeasonName] = useState('');
   const [appName, setAppName] = useState('');
   const [accentColor, setAccentColor] = useState('#6366f1');
@@ -47,6 +49,9 @@ function AdminContent({ editId }) {
   const [originalOrder, setOriginalOrder] = useState(null);
   const [rankOrder, setRankOrder] = useState([]); // index = sıra-1, value = oyuncu adı
   const [note, setNote] = useState('');
+  const selectablePlayers = editId
+    ? players
+    : players.filter((player) => !player.archived || rankOrder.includes(player.name));
 
   useEffect(() => {
     setAppName(settings.appName || '101 Leaderboard');
@@ -104,6 +109,12 @@ function AdminContent({ editId }) {
       showToast(`Sıralamaya ${expectedCount === RANKED_PLAYER_COUNT ? expectedCount : `${expectedCount} veya ${RANKED_PLAYER_COUNT}`} farklı oyuncu seçmelisin.`);
       return;
     }
+    if (!editId && rankOrder.some(
+      (name) => !players.some((player) => player.name === name && !player.archived)
+    )) {
+      showToast('Oyuncu listesi değişti. Seçimini kontrol et.');
+      return;
+    }
     setSaving(true);
     const gamePlayers = rankOrder.map((name, i) => ({ name, rank: i + 1 }));
     try {
@@ -125,12 +136,48 @@ function AdminContent({ editId }) {
           createdAt: serverTimestamp(),
         });
         showToast('Oyun eklendi ✓');
+        setDate(todayISO());
+        setRankOrder([]);
         setNote('');
       }
     } catch (err) {
       showToast('Hata: ' + err.message);
     }
     setSaving(false);
+  }
+
+  async function handleAddPlayer(e) {
+    e.preventDefault();
+    const name = newPlayerName.trim();
+    if (!name || addingPlayer || playersLoading) return;
+    if (players.some((player) => normalizePlayerName(player.name) === normalizePlayerName(name))) {
+      showToast('Bu isimle kayıtlı bir oyuncu var.');
+      return;
+    }
+    setAddingPlayer(true);
+    try {
+      await addPlayer(name);
+      setNewPlayerName('');
+      showToast('Oyuncu eklendi ✓');
+    } catch {
+      showToast('Oyuncu eklenemedi.');
+    } finally {
+      setAddingPlayer(false);
+    }
+  }
+
+  async function handlePlayerArchive(player) {
+    if (archivingPlayer) return;
+    const archived = !player.archived;
+    setArchivingPlayer(player.id);
+    try {
+      await setPlayerArchived(player.id, archived);
+      showToast(archived ? 'Oyuncu pasife alındı.' : 'Oyuncu tekrar aktif.');
+    } catch {
+      showToast('Oyuncu durumu güncellenemedi.');
+    } finally {
+      setArchivingPlayer(null);
+    }
   }
 
   async function handlePhotoSave(player) {
@@ -288,7 +335,7 @@ function AdminContent({ editId }) {
               Oynayan Oyuncular ({rankOrder.length}/{RANKED_PLAYER_COUNT})
             </label>
             <div className="flex flex-wrap gap-2 mb-4">
-              {players.map((player) => {
+              {selectablePlayers.map((player) => {
                 const isSelected = rankOrder.includes(player.name);
                 const canSelect = isSelected || rankOrder.length < RANKED_PLAYER_COUNT;
                 return (
@@ -320,7 +367,7 @@ function AdminContent({ editId }) {
                         {player.name[0]}
                       </div>
                     )}
-                    {player.name}
+                    {player.name}{player.archived ? ' (pasif)' : ''}
                   </button>
                 );
               })}
@@ -470,13 +517,14 @@ function AdminContent({ editId }) {
                       {p.name[0]}
                     </div>
                   )}
-                  <p className="font-medium flex-1">{p.name}</p>
+                  <p className="font-medium flex-1">{p.name}{p.archived ? ' (pasif)' : ''}</p>
                   <button
-                    onClick={() => removePlayer(p.id)}
+                    onClick={() => handlePlayerArchive(p)}
+                    disabled={archivingPlayer !== null}
                     className="text-xs px-2 py-1 rounded-lg"
-                    style={{ background: '#450a0a', color: '#fca5a5' }}
+                    style={{ background: 'var(--surface)', color: 'var(--text)' }}
                   >
-                    Sil
+                    {p.archived ? 'Aktif et' : 'Pasife al'}
                   </button>
                 </div>
                 <div className="flex gap-2">
@@ -503,19 +551,12 @@ function AdminContent({ editId }) {
               </div>
             ))}
           </div>
-          <div className="flex gap-2">
+          <form onSubmit={handleAddPlayer} className="flex gap-2">
             <input
               type="text"
               placeholder="Yeni oyuncu adı"
               value={newPlayerName}
               onChange={(e) => setNewPlayerName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && newPlayerName.trim()) {
-                  addPlayer(newPlayerName.trim());
-                  setNewPlayerName('');
-                  showToast('Oyuncu eklendi ✓');
-                }
-              }}
               className="flex-1 px-4 py-3 rounded-xl text-sm"
               style={{
                 background: 'var(--surface2)',
@@ -524,19 +565,14 @@ function AdminContent({ editId }) {
               }}
             />
             <button
-              onClick={() => {
-                if (newPlayerName.trim()) {
-                  addPlayer(newPlayerName.trim());
-                  setNewPlayerName('');
-                  showToast('Oyuncu eklendi ✓');
-                }
-              }}
+              type="submit"
+              disabled={addingPlayer || playersLoading}
               className="px-5 py-3 rounded-xl font-semibold text-sm"
               style={{ background: 'var(--accent)', color: '#fff' }}
             >
               Ekle
             </button>
-          </div>
+          </form>
         </div>
       )}
 

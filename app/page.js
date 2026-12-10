@@ -89,7 +89,7 @@ export default function LeaderboardPage() {
         <div>
           <h1 className="text-2xl font-bold">{settings.appName}</h1>
           <p style={{ color: 'var(--muted)' }} className="text-sm mt-0.5">
-            {games.length} oyun oynandı
+            {filteredGames.length} oyun oynandı
           </p>
         </div>
         <span className="text-3xl">⭐</span>
@@ -163,7 +163,7 @@ export default function LeaderboardPage() {
           {board.map((player) => {
             const style = RANK_STYLES[player.rank] || {};
             const wr = player.total > 0 ? Math.round((player.wins / player.total) * 100) : 0;
-            const badges = calcBadges(player.name, scores, games);
+            const badges = calcBadges(player.name, scores);
             return (
               <div
                 key={player.name}

@@ -1,7 +1,9 @@
 'use client';
+import { useState } from 'react';
 import { useGames } from '@/hooks/useGames';
 import { useAuth } from '@/hooks/useAuth';
-import { formatCreatedAt, formatDate } from '@/lib/scoring';
+import { formatCreatedAt, formatDate, gamesForMonth } from '@/lib/scoring';
+import MonthFilter from '@/components/MonthFilter';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import Link from 'next/link';
@@ -11,10 +13,18 @@ const RANK_COLORS = { 1: '#f59e0b', 2: '#94a3b8', 3: '#cd7c2f', 4: '#475569', 5:
 export default function HistoryPage() {
   const { games, loading } = useGames();
   const { isAdmin } = useAuth();
+  const [selectedMonth, setSelectedMonth] = useState('all');
+  const [deleteError, setDeleteError] = useState('');
+  const filteredGames = gamesForMonth(games, selectedMonth);
 
   async function handleDelete(id) {
     if (!confirm('Bu oyunu silmek istediğine emin misin?')) return;
-    await deleteDoc(doc(db, 'games', id));
+    setDeleteError('');
+    try {
+      await deleteDoc(doc(db, 'games', id));
+    } catch {
+      setDeleteError('Maç silinemedi. Tekrar deneyebilirsin.');
+    }
   }
 
   if (loading)
@@ -27,13 +37,15 @@ export default function HistoryPage() {
   return (
     <div>
       <h1 className="text-2xl font-bold mb-5">Oyun Geçmişi</h1>
-      {games.length === 0 ? (
+      <MonthFilter games={games} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} />
+      {deleteError && <p role="alert" className="mb-3 text-sm text-red-300">{deleteError}</p>}
+      {filteredGames.length === 0 ? (
         <p className="text-center mt-10" style={{ color: 'var(--muted)' }}>
-          Henüz oyun girilmedi.
+          {selectedMonth === 'all' ? 'Henüz oyun girilmedi.' : 'Bu ay için kayıtlı oyun yok.'}
         </p>
       ) : (
         <div className="flex flex-col gap-3">
-          {games.map((game) => {
+          {filteredGames.map((game) => {
             const sorted = [...game.players].sort((a, b) => a.rank - b.rank);
             const recordedAt = formatCreatedAt(game.createdAt);
             return (
