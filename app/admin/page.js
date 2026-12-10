@@ -44,7 +44,7 @@ function AdminContent() {
   const [sitePassword, setSitePassword] = useState('');
   const [photoURLs, setPhotoURLs] = useState({});
 
-  const [date, setDate] = useState(todayISO());
+  const [date, setDate] = useState(todayISO);
   const [selectedSeason, setSelectedSeason] = useState('');
   const [ranks, setRanks] = useState({});
   const [selectedPlayers, setSelectedPlayers] = useState([]);
@@ -104,6 +104,10 @@ function AdminContent() {
   }
 
   async function handleSave() {
+    if (!date) {
+      showToast('Maç tarihini seçmelisin!');
+      return;
+    }
     if (rankOrder.length < 2) {
       showToast('En az 2 oyuncu seçmelisin!');
       return;
@@ -130,7 +134,6 @@ function AdminContent() {
         });
         showToast('Oyun eklendi ✓');
         setRanks(players.reduce((acc, p, i) => ({ ...acc, [p.name]: i + 1 }), {}));
-        setDate(todayISO());
         setNote('');
       }
     } catch (err) {
@@ -251,7 +254,7 @@ function AdminContent() {
           </p>
           <div className="mb-4">
             <label className="text-xs block mb-2" style={{ color: 'var(--muted)' }}>
-              Tarih
+              Maç Tarihi
             </label>
             <input
               type="date"

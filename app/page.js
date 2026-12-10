@@ -2,7 +2,7 @@
 import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSettings } from '@/hooks/useSettings';
-import { sortedLeaderboard, calcBadges, calcScores } from '@/lib/scoring';
+import { sortedLeaderboard, calcBadges, calcScores, todayISO } from '@/lib/scoring';
 import { useState, useMemo } from 'react';
 
 const RANK_STYLES = {
@@ -102,9 +102,8 @@ export default function LeaderboardPage() {
   const board = sortedLeaderboard(playerNames, filteredGames);
   const scores = calcScores(playerNames, filteredGames);
 
-  // Ayın kartları — her zaman bu ayın oyunlarından
-  const now = new Date();
-  const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  // Tüm oyunlar seçiliyken kartlar İstanbul takvimindeki güncel ayı gösterir.
+  const thisMonth = selectedMonth === 'all' ? todayISO().slice(0, 7) : selectedMonth;
   const monthGames = games.filter((g) => g.date.startsWith(thisMonth));
   const monthScores = calcScores(playerNames, monthGames);
   const monthBoard = playerNames
@@ -116,7 +115,7 @@ export default function LeaderboardPage() {
     });
   const monthLoser = monthBoard[0];
   const monthWinner = monthBoard[monthBoard.length - 1];
-  const monthName = now.toLocaleString('tr-TR', { month: 'long' });
+  const monthName = getMonthYearLabel(`${thisMonth}-01`).split(' ')[0];
 
   function getPhoto(name) {
     return players.find((p) => p.name === name)?.photoURL || null;
