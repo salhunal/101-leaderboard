@@ -26,7 +26,7 @@ export default function StatsPage() {
   const st = active ? scores[active] : null;
   const wr = st && st.total > 0 ? Math.round((st.wins / st.total) * 100) : 0;
   const recent = st ? st.recentRanks.slice(-8).reverse() : [];
-  const badges = active ? calcBadges(active, scores, filteredGames) : [];
+  const badges = active ? calcBadges(active, scores) : [];
 
   // Puan trend data - son 10 oyun
   const matchName = matchPlayerNames(playerNames);
