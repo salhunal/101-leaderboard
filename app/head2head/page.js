@@ -14,13 +14,11 @@ export default function Head2HeadPage() {
   if (gLoading || pLoading)
     return <p className="text-center mt-20" style={{ color: "var(--muted)" }}>Yükleniyor...</p>;
 
-  const result = p1 && p2 && p1 !== p2 ? head2head(p1, p2, games) : null;
+  const result = p1 && p2 && p1 !== p2 ? head2head(p1, p2, games, players.map((p) => p.name)) : null;
   const p1pct = result && result.total > 0 ? Math.round((result.p1wins / result.total) * 100) : 0;
   const p2pct = result && result.total > 0 ? Math.round((result.p2wins / result.total) * 100) : 0;
 
-  const h2hGames = result
-    ? games.filter((g) => g.players.some((p) => p.name === p1) && g.players.some((p) => p.name === p2))
-    : [];
+  const h2hGames = result?.sharedGames ?? [];
 
   return (
     <div>
@@ -89,8 +87,7 @@ export default function Head2HeadPage() {
           <p className="text-sm font-medium mb-3" style={{ color: "var(--muted)" }}>Ortak oyunlar</p>
           <div className="flex flex-col gap-2">
             {h2hGames.map((g) => {
-              const r1 = g.players.find((p) => p.name === p1)?.rank;
-              const r2 = g.players.find((p) => p.name === p2)?.rank;
+              const { r1, r2 } = g;
               const winner = r1 < r2 ? p1 : r2 < r1 ? p2 : "Berabere";
               return (
                 <div key={g.id} className="flex items-center justify-between px-4 py-3 rounded-xl" style={{ background: "var(--surface)" }}>

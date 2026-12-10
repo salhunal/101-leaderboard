@@ -2,8 +2,8 @@
 import { useState, useEffect } from "react";
 import { useGames } from "@/hooks/useGames";
 import { usePlayers } from "@/hooks/usePlayers";
-import { calcScores, calcBadges, sortedLeaderboard } from "@/lib/scoring";
-import { formatDate } from "@/lib/scoring";
+import MonthFilter from "@/components/MonthFilter";
+import { calcScores, calcBadges, FIXED_POINTS, formatDate, gamesForMonth, matchPlayerNames, rankedPlayers } from "@/lib/scoring";
 
 const RANK_COLORS = { 1: "#f59e0b", 2: "#94a3b8", 3: "#cd7c2f", 4: "#475569", 5: "#334155" };
 
@@ -11,6 +11,7 @@ export default function StatsPage() {
   const { games, loading: gLoading } = useGames();
   const { players, loading: pLoading } = usePlayers();
   const [active, setActive] = useState(null);
+  const [selectedMonth, setSelectedMonth] = useState("all");
 
   useEffect(() => {
     if (players.length > 0 && !active) setActive(players[0].name);
@@ -20,23 +21,27 @@ export default function StatsPage() {
     return <p className="text-center mt-20" style={{ color: "var(--muted)" }}>Yükleniyor...</p>;
 
   const playerNames = players.map((p) => p.name);
-  const scores = calcScores(playerNames, games);
-  const board = sortedLeaderboard(playerNames, games);
+  const filteredGames = gamesForMonth(games, selectedMonth);
+  const scores = calcScores(playerNames, filteredGames);
   const st = active ? scores[active] : null;
   const wr = st && st.total > 0 ? Math.round((st.wins / st.total) * 100) : 0;
   const recent = st ? st.recentRanks.slice(-8).reverse() : [];
-  const badges = active ? calcBadges(active, scores, games) : [];
+  const badges = active ? calcBadges(active, scores, filteredGames) : [];
 
   // Puan trend data - son 10 oyun
-  const playerGames = games
-    .filter((g) => g.players.some((p) => p.name === active))
+  const matchName = matchPlayerNames(playerNames);
+  const playerGames = filteredGames
+    .map((game) => ({
+      date: game.date,
+      rank: rankedPlayers(game, matchName).find((p) => p.name === active)?.rank,
+    }))
+    .filter((game) => game.rank !== undefined)
     .slice(0, 10)
     .reverse();
 
   let cumPts = 0;
   const trendData = playerGames.map((g) => {
-    const p = g.players.find((x) => x.name === active);
-    cumPts += g.players.length - (p?.rank || g.players.length);
+    cumPts += FIXED_POINTS[g.rank];
     return { date: formatDate(g.date), pts: cumPts };
   });
 
@@ -45,6 +50,7 @@ export default function StatsPage() {
   return (
     <div>
       <h1 className="text-2xl font-bold mb-4">İstatistikler</h1>
+      <MonthFilter games={games} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} />
 
       <div className="flex gap-2 mb-5 overflow-x-auto pb-1">
         {players.map((p) => (
@@ -63,8 +69,8 @@ export default function StatsPage() {
         ))}
       </div>
 
-      {!st || games.length === 0 ? (
-        <p className="text-center mt-10" style={{ color: "var(--muted)" }}>Henüz oyun girilmedi.</p>
+      {!st?.total ? (
+        <p className="text-center mt-10" style={{ color: "var(--muted)" }}>Bu dönem için oyuncunun kayıtlı oyunu yok.</p>
       ) : (
         <>
           {badges.length > 0 && (
