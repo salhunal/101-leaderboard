@@ -1,7 +1,7 @@
 'use client';
 import { useGames } from '@/hooks/useGames';
 import { useAuth } from '@/hooks/useAuth';
-import { formatDate } from '@/lib/scoring';
+import { formatCreatedAt, formatDate } from '@/lib/scoring';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import Link from 'next/link';
@@ -35,6 +35,7 @@ export default function HistoryPage() {
         <div className="flex flex-col gap-3">
           {games.map((game) => {
             const sorted = [...game.players].sort((a, b) => a.rank - b.rank);
+            const recordedAt = formatCreatedAt(game.createdAt);
             return (
               <div
                 key={game.id}
@@ -43,13 +44,8 @@ export default function HistoryPage() {
               >
                 <p className="text-sm mb-3 font-medium" style={{ color: 'var(--muted)' }}>
                   📅 {formatDate(game.date)}
-                  {game.createdAt?.seconds && (
-                    <span className="ml-2 text-xs">
-                      {new Date(game.createdAt.seconds * 1000).toLocaleTimeString('tr-TR', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
+                  {recordedAt && (
+                    <span className="block mt-1 text-xs">Kaydedilme {recordedAt}</span>
                   )}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -64,7 +60,7 @@ export default function HistoryPage() {
                         style={{ background: RANK_COLORS[p.rank] || '#475569' }}
                       />
                       <span style={{ color: RANK_COLORS[p.rank] }} className="font-medium">
-                        {p.rank}.
+                        {Number(p.rank) === 5 ? 'Yedek' : `${p.rank}.`}
                       </span>
                       <span>{p.name}</span>
                     </div>

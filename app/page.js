@@ -2,8 +2,9 @@
 import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSettings } from '@/hooks/useSettings';
-import { sortedLeaderboard, calcBadges, calcScores } from '@/lib/scoring';
-import { useState, useMemo } from 'react';
+import MonthFilter from '@/components/MonthFilter';
+import { sortedLeaderboard, calcBadges, calcScores, gamesForMonth, getMonthYearLabel, todayISO } from '@/lib/scoring';
+import { useState } from 'react';
 
 const RANK_STYLES = {
   1: { bg: '#451a03', color: '#f59e0b', badge: '🥇' },
@@ -44,52 +45,13 @@ function Avatar({ name, photoURL, sizePx = 48, borderColor = 'var(--border)', ex
   );
 }
 
-function getMonthYearLabel(date) {
-  const [y, m] = date.split('-');
-  const monthNames = [
-    'Ocak',
-    'Şubat',
-    'Mart',
-    'Nisan',
-    'Mayıs',
-    'Haziran',
-    'Temmuz',
-    'Ağustos',
-    'Eylül',
-    'Ekim',
-    'Kasım',
-    'Aralık',
-  ];
-  return `${monthNames[parseInt(m) - 1]} ${y}`;
-}
-
 export default function LeaderboardPage() {
   const { games, loading: gLoading } = useGames();
   const { players, loading: pLoading } = usePlayers();
   const { settings } = useSettings();
   const [selectedMonth, setSelectedMonth] = useState('all');
 
-  // Mevcut aylları oyunlardan çıkar
-  const months = useMemo(() => {
-    const seen = new Set();
-    const result = [];
-    [...games]
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .forEach((g) => {
-        const ym = g.date.substring(0, 7);
-        if (!seen.has(ym)) {
-          seen.add(ym);
-          result.push(ym);
-        }
-      });
-    return result;
-  }, [games]);
-
-  // Seçili aya göre filtrele
-  const filteredGames = useMemo(() => {
-    if (selectedMonth === 'all') return games;
-    return games.filter((g) => g.date.startsWith(selectedMonth));
-  }, [games, selectedMonth]);
+  const filteredGames = gamesForMonth(games, selectedMonth);
 
   if (gLoading || pLoading)
     return (
@@ -102,10 +64,9 @@ export default function LeaderboardPage() {
   const board = sortedLeaderboard(playerNames, filteredGames);
   const scores = calcScores(playerNames, filteredGames);
 
-  // Ayın kartları — her zaman bu ayın oyunlarından
-  const now = new Date();
-  const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const monthGames = games.filter((g) => g.date.startsWith(thisMonth));
+  // Tüm oyunlar seçiliyken kartlar İstanbul takvimindeki güncel ayı gösterir.
+  const thisMonth = selectedMonth === 'all' ? todayISO().slice(0, 7) : selectedMonth;
+  const monthGames = gamesForMonth(games, thisMonth);
   const monthScores = calcScores(playerNames, monthGames);
   const monthBoard = playerNames
     .filter((n) => monthScores[n]?.total >= 1)
@@ -116,7 +77,7 @@ export default function LeaderboardPage() {
     });
   const monthLoser = monthBoard[0];
   const monthWinner = monthBoard[monthBoard.length - 1];
-  const monthName = now.toLocaleString('tr-TR', { month: 'long' });
+  const monthName = getMonthYearLabel(`${thisMonth}-01`).split(' ')[0];
 
   function getPhoto(name) {
     return players.find((p) => p.name === name)?.photoURL || null;
@@ -145,7 +106,7 @@ export default function LeaderboardPage() {
             }}
           >
             <p className="text-xs font-bold mb-2" style={{ color: '#f59e0b' }}>
-              {monthName.toUpperCase()} KRALI 👑
+              {monthName.toLocaleUpperCase('tr-TR')} KRALI 👑
             </p>
             <Avatar
               name={monthWinner}
@@ -167,7 +128,7 @@ export default function LeaderboardPage() {
             }}
           >
             <p className="text-xs font-bold mb-2" style={{ color: '#ef4444' }}>
-              {monthName.toUpperCase()} KÖTÜSÜ 😳
+              {monthName.toLocaleUpperCase('tr-TR')} KÖTÜSÜ 😳
             </p>
             <div className="relative" style={{ marginBottom: '8px' }}>
               <Avatar
@@ -188,35 +149,7 @@ export default function LeaderboardPage() {
       )}
 
       {/* Ay filtresi */}
-      {months.length > 1 && (
-        <div className="flex gap-2 mb-4 overflow-x-auto pb-1">
-          <button
-            onClick={() => setSelectedMonth('all')}
-            className="px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap"
-            style={{
-              background: selectedMonth === 'all' ? 'var(--accent)' : 'var(--surface)',
-              color: selectedMonth === 'all' ? '#fff' : 'var(--muted)',
-              border: '1px solid var(--border)',
-            }}
-          >
-            Tümü
-          </button>
-          {months.map((m) => (
-            <button
-              key={m}
-              onClick={() => setSelectedMonth(m)}
-              className="px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap"
-              style={{
-                background: selectedMonth === m ? 'var(--accent)' : 'var(--surface)',
-                color: selectedMonth === m ? '#fff' : 'var(--muted)',
-                border: '1px solid var(--border)',
-              }}
-            >
-              {getMonthYearLabel(m + '-01')}
-            </button>
-          ))}
-        </div>
-      )}
+      <MonthFilter games={games} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} />
 
       {board.length === 0 ? (
         <div className="text-center mt-10" style={{ color: 'var(--muted)' }}>

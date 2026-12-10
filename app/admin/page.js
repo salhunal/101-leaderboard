@@ -6,7 +6,7 @@ import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSeasons } from '@/hooks/useSeasons';
 import { useSettings } from '@/hooks/useSettings';
-import { todayISO } from '@/lib/scoring';
+import { isRankedPosition, RANKED_PLAYER_COUNT, todayISO } from '@/lib/scoring';
 import { db, auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -21,15 +21,13 @@ const ACCENT_COLORS = [
   { label: 'Pembe', value: '#ec4899' },
 ];
 
-function AdminContent() {
+function AdminContent({ editId }) {
   const { isAdmin, loading: authLoading } = useAuth();
   const { games } = useGames();
   const { players, addPlayer, removePlayer, updatePlayerPhoto } = usePlayers();
   const { seasons, addSeason } = useSeasons();
   const { settings, saveSettings } = useSettings();
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const editId = searchParams.get('edit');
 
   const [tab, setTab] = useState('game');
   const [email, setEmail] = useState('');
@@ -44,10 +42,9 @@ function AdminContent() {
   const [sitePassword, setSitePassword] = useState('');
   const [photoURLs, setPhotoURLs] = useState({});
 
-  const [date, setDate] = useState(todayISO());
+  const [date, setDate] = useState(todayISO);
   const [selectedSeason, setSelectedSeason] = useState('');
-  const [ranks, setRanks] = useState({});
-  const [selectedPlayers, setSelectedPlayers] = useState([]);
+  const [originalOrder, setOriginalOrder] = useState(null);
   const [rankOrder, setRankOrder] = useState([]); // index = sıra-1, value = oyuncu adı
   const [note, setNote] = useState('');
 
@@ -58,35 +55,20 @@ function AdminContent() {
   }, [settings]);
 
   useEffect(() => {
-    if (players.length > 0 && selectedPlayers.length === 0) {
-      const names = players.map((p) => p.name);
-      setSelectedPlayers(names);
-      setRankOrder(names);
-      setRanks(names.reduce((acc, name, i) => ({ ...acc, [name]: i + 1 }), {}));
-    }
-  }, [players]);
+    if (!editId || originalOrder) return;
+    const game = games.find((g) => g.id === editId);
+    if (!game) return;
 
-  useEffect(() => {
-    if (editId && games.length > 0) {
-      const game = games.find((g) => g.id === editId);
-      if (game) {
-        setDate(game.date);
-        setNote(game.note || '');
-        setSelectedSeason(game.seasonId || '');
-        const r = {};
-        game.players.forEach((p) => (r[p.name] = p.rank));
-        setRanks(r);
-        const editedNames = game.players.map((p) => p.name);
-        setSelectedPlayers(editedNames);
-        const ordered = [...editedNames].sort((a, b) => {
-          const ra = game.players.find((p) => p.name === a)?.rank || 99;
-          const rb = game.players.find((p) => p.name === b)?.rank || 99;
-          return ra - rb;
-        });
-        setRankOrder(ordered);
-      }
-    }
-  }, [editId, games]);
+    const ordered = game.players
+      .filter((player) => isRankedPosition(player.rank))
+      .sort((a, b) => a.rank - b.rank)
+      .map((player) => player.name);
+    setDate(game.date);
+    setNote(game.note || '');
+    setSelectedSeason(game.seasonId || '');
+    setOriginalOrder(ordered);
+    setRankOrder(ordered);
+  }, [editId, games, originalOrder]);
 
   function showToast(msg) {
     setToast(msg);
@@ -104,8 +86,22 @@ function AdminContent() {
   }
 
   async function handleSave() {
-    if (rankOrder.length < 2) {
-      showToast('En az 2 oyuncu seçmelisin!');
+    if (saving || (editId && !originalOrder)) return;
+    if (!date) {
+      showToast('Maç tarihini seçmelisin!');
+      return;
+    }
+    const orderChanged = !originalOrder ||
+      rankOrder.length !== originalOrder.length ||
+      rankOrder.some((name, index) => name !== originalOrder[index]);
+    const expectedCount = originalOrder?.length >= 2 && originalOrder.length < RANKED_PLAYER_COUNT
+      ? originalOrder.length
+      : RANKED_PLAYER_COUNT;
+    if (orderChanged && (
+      (rankOrder.length !== expectedCount && rankOrder.length !== RANKED_PLAYER_COUNT) ||
+      new Set(rankOrder).size !== rankOrder.length
+    )) {
+      showToast(`Sıralamaya ${expectedCount === RANKED_PLAYER_COUNT ? expectedCount : `${expectedCount} veya ${RANKED_PLAYER_COUNT}`} farklı oyuncu seçmelisin.`);
       return;
     }
     setSaving(true);
@@ -114,7 +110,7 @@ function AdminContent() {
       if (editId) {
         await updateDoc(doc(db, 'games', editId), {
           date,
-          players: gamePlayers,
+          ...(orderChanged && { players: gamePlayers }),
           note,
           seasonId: selectedSeason || null,
         });
@@ -129,8 +125,6 @@ function AdminContent() {
           createdAt: serverTimestamp(),
         });
         showToast('Oyun eklendi ✓');
-        setRanks(players.reduce((acc, p, i) => ({ ...acc, [p.name]: i + 1 }), {}));
-        setDate(todayISO());
         setNote('');
       }
     } catch (err) {
@@ -251,7 +245,7 @@ function AdminContent() {
           </p>
           <div className="mb-4">
             <label className="text-xs block mb-2" style={{ color: 'var(--muted)' }}>
-              Tarih
+              Maç Tarihi
             </label>
             <input
               type="date"
@@ -291,28 +285,29 @@ function AdminContent() {
           )}
           <div className="mb-4">
             <label className="text-xs block mb-2" style={{ color: 'var(--muted)' }}>
-              Oynayan Oyuncular
+              Oynayan Oyuncular ({rankOrder.length}/{RANKED_PLAYER_COUNT})
             </label>
             <div className="flex flex-wrap gap-2 mb-4">
               {players.map((player) => {
                 const isSelected = rankOrder.includes(player.name);
+                const canSelect = isSelected || rankOrder.length < RANKED_PLAYER_COUNT;
                 return (
                   <button
                     key={player.id}
+                    aria-pressed={isSelected}
+                    disabled={!canSelect}
                     onClick={() => {
-                      if (isSelected) {
-                        setRankOrder((prev) => prev.filter((n) => n !== player.name));
-                        setSelectedPlayers((prev) => prev.filter((n) => n !== player.name));
-                      } else {
-                        setRankOrder((prev) => [...prev, player.name]);
-                        setSelectedPlayers((prev) => [...prev, player.name]);
-                      }
+                      setRankOrder((prev) => {
+                        if (prev.includes(player.name)) return prev.filter((n) => n !== player.name);
+                        return prev.length < RANKED_PLAYER_COUNT ? [...prev, player.name] : prev;
+                      });
                     }}
                     className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm"
                     style={{
                       background: isSelected ? 'var(--accent)' : 'var(--surface2)',
                       color: isSelected ? '#fff' : 'var(--muted)',
                       border: '1px solid var(--border)',
+                      opacity: canSelect ? 1 : 0.5,
                     }}
                   >
                     {player.photoURL ? (
@@ -431,7 +426,7 @@ function AdminContent() {
           </div>
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || Boolean(editId && !originalOrder)}
             className="w-full py-3 rounded-xl font-semibold"
             style={{ background: 'var(--accent)', color: '#fff', opacity: saving ? 0.6 : 1 }}
           >
@@ -694,10 +689,15 @@ function AdminContent() {
   );
 }
 
+function AdminRoute() {
+  const editId = useSearchParams().get('edit');
+  return <AdminContent key={editId ?? 'new'} editId={editId} />;
+}
+
 export default function AdminPage() {
   return (
     <Suspense>
-      <AdminContent />
+      <AdminRoute />
     </Suspense>
   );
 }
