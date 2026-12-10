@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSettings } from '@/hooks/useSettings';
@@ -78,6 +79,10 @@ export default function LeaderboardPage() {
   const monthLoser = monthBoard[0];
   const monthWinner = monthBoard[monthBoard.length - 1];
   const monthName = getMonthYearLabel(`${thisMonth}-01`).split(' ')[0];
+  const mostPlayed = Math.max(0, ...monthBoard.map((name) => monthScores[name].total));
+  const longestStreak = Math.max(0, ...monthBoard.map((name) => monthScores[name].maxStreak));
+  const mostPlayedNames = monthBoard.filter((name) => monthScores[name].total === mostPlayed);
+  const streakNames = monthBoard.filter((name) => monthScores[name].maxStreak === longestStreak);
 
   function getPhoto(name) {
     return players.find((p) => p.name === name)?.photoURL || null;
@@ -148,8 +153,22 @@ export default function LeaderboardPage() {
         </div>
       )}
 
-      {/* Ay filtresi */}
       <MonthFilter games={games} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} />
+      {monthBoard.length > 0 && (
+        <section className="mb-4 rounded-2xl p-4" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
+          <h2 className="font-semibold mb-2">{getMonthYearLabel(`${thisMonth}-01`)} özeti</h2>
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <dt style={{ color: 'var(--muted)' }}>En çok oynayan</dt>
+              <dd>{mostPlayedNames.join(', ')} · {mostPlayed} maç</dd>
+            </div>
+            <div>
+              <dt style={{ color: 'var(--muted)' }}>En uzun galibiyet serisi</dt>
+              <dd>{longestStreak > 0 ? `${streakNames.join(', ')} · ${longestStreak} maç` : '—'}</dd>
+            </div>
+          </dl>
+        </section>
+      )}
 
       {board.length === 0 ? (
         <div className="text-center mt-10" style={{ color: 'var(--muted)' }}>
@@ -165,9 +184,10 @@ export default function LeaderboardPage() {
             const wr = player.total > 0 ? Math.round((player.wins / player.total) * 100) : 0;
             const badges = calcBadges(player.name, scores);
             return (
-              <div
+              <Link
                 key={player.name}
-                className="rounded-2xl p-4"
+                href={{ pathname: '/stats', query: { oyuncu: player.name, ay: selectedMonth } }}
+                className="block rounded-2xl p-4 focus-visible:outline focus-visible:outline-2"
                 style={{
                   background: style.bg || 'var(--surface)',
                   border: '1px solid var(--border)',
@@ -223,7 +243,7 @@ export default function LeaderboardPage() {
                     }}
                   />
                 </div>
-              </div>
+              </Link>
             );
           })}
         </div>

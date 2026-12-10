@@ -1,21 +1,19 @@
 "use client";
-import { useState, useEffect } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useGames } from "@/hooks/useGames";
 import { usePlayers } from "@/hooks/usePlayers";
 import MonthFilter from "@/components/MonthFilter";
-import { calcScores, calcBadges, FIXED_POINTS, formatDate, gamesForMonth, matchPlayerNames, rankedPlayers } from "@/lib/scoring";
+import { calcScores, calcBadges, FIXED_POINTS, formatCreatedAt, formatDate, gamesForMonth, matchPlayerNames, rankedPlayers } from "@/lib/scoring";
 
 const RANK_COLORS = { 1: "#f59e0b", 2: "#94a3b8", 3: "#cd7c2f", 4: "#475569", 5: "#334155" };
 
-export default function StatsPage() {
+function StatsContent({ initialPlayer, initialMonth }) {
   const { games, loading: gLoading } = useGames();
   const { players, loading: pLoading } = usePlayers();
-  const [active, setActive] = useState(null);
-  const [selectedMonth, setSelectedMonth] = useState("all");
-
-  useEffect(() => {
-    if (players.length > 0 && !active) setActive(players[0].name);
-  }, [players]);
+  const [selection, setActive] = useState(initialPlayer);
+  const [selectedMonth, setSelectedMonth] = useState(initialMonth);
+  const active = players.find((p) => p.name === selection)?.name ?? players[0]?.name;
 
   if (gLoading || pLoading)
     return <p className="text-center mt-20" style={{ color: "var(--muted)" }}>Yükleniyor...</p>;
@@ -28,19 +26,18 @@ export default function StatsPage() {
   const recent = st ? st.recentRanks.slice(-8).reverse() : [];
   const badges = active ? calcBadges(active, scores) : [];
 
-  // Puan trend data - son 10 oyun
   const matchName = matchPlayerNames(playerNames);
   const playerGames = filteredGames
     .map((game) => ({
+      id: game.id,
       date: game.date,
+      createdAt: game.createdAt,
       rank: rankedPlayers(game, matchName).find((p) => p.name === active)?.rank,
     }))
-    .filter((game) => game.rank !== undefined)
-    .slice(0, 10)
-    .reverse();
+    .filter((game) => game.rank !== undefined);
 
   let cumPts = 0;
-  const trendData = playerGames.map((g) => {
+  const trendData = playerGames.slice(0, 10).reverse().map((g) => {
     cumPts += FIXED_POINTS[g.rank];
     return { date: formatDate(g.date), pts: cumPts };
   });
@@ -57,6 +54,7 @@ export default function StatsPage() {
           <button
             key={p.id}
             onClick={() => setActive(p.name)}
+            aria-pressed={active === p.name}
             className="px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap"
             style={{
               background: active === p.name ? "var(--accent)" : "var(--surface)",
@@ -73,6 +71,26 @@ export default function StatsPage() {
         <p className="text-center mt-10" style={{ color: "var(--muted)" }}>Bu dönem için oyuncunun kayıtlı oyunu yok.</p>
       ) : (
         <>
+          <details open={Boolean(initialPlayer)} className="rounded-2xl p-4 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+            <summary className="cursor-pointer font-semibold">{active} · Maç dökümü</summary>
+            <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+              {st.pts} puan ÷ {st.total} maç = {(Math.round((st.pts / st.total) * 10) / 10).toLocaleString('tr-TR')} puan/maç
+            </p>
+            <ul className="mt-3 space-y-2 text-sm">
+              {playerGames.map((game) => {
+                const recorded = formatCreatedAt(game.createdAt);
+                return (
+                  <li key={game.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg" style={{ background: "var(--surface2)" }}>
+                    <span>
+                      <time dateTime={game.date}>{formatDate(game.date)}</time>
+                      {recorded && <span className="block text-xs" style={{ color: "var(--muted)" }}>Kayıt {recorded}</span>}
+                    </span>
+                    <span className="shrink-0">{game.rank}. sıra · {FIXED_POINTS[game.rank]} puan</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
           {badges.length > 0 && (
             <div className="flex gap-2 flex-wrap mb-4">
               {badges.map((b, i) => (
@@ -147,4 +165,16 @@ export default function StatsPage() {
       )}
     </div>
   );
+}
+
+function StatsRoute() {
+  const search = useSearchParams();
+  const player = search.get("oyuncu");
+  const month = search.get("ay");
+  const initialMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? "") ? month : "all";
+  return <StatsContent key={JSON.stringify([player, initialMonth])} initialPlayer={player} initialMonth={initialMonth} />;
+}
+
+export default function StatsPage() {
+  return <Suspense><StatsRoute /></Suspense>;
 }
