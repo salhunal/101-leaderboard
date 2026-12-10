@@ -5,19 +5,21 @@ import { db } from "@/lib/firebase";
 import { compareGamesNewestFirst } from "@/lib/scoring";
 
 export function useGames(seasonId = null) {
-  const [games, setGames] = useState([]);
+  const [{ games, deletedGames }, setGames] = useState({ games: [], deletedGames: [] });
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let q = seasonId
       ? query(collection(db, "games"), where("seasonId", "==", seasonId), orderBy("date", "desc"))
       : query(collection(db, "games"), orderBy("date", "desc"));
     const unsub = onSnapshot(q, (snap) => {
-      setGames(
-        snap.docs.map((d) => ({ ...d.data(), id: d.id })).sort(compareGamesNewestFirst)
-      );
+      const sorted = snap.docs.map((d) => ({ ...d.data(), id: d.id })).sort(compareGamesNewestFirst);
+      setGames({
+        games: sorted.filter((game) => !game.deletedAt),
+        deletedGames: sorted.filter((game) => game.deletedAt),
+      });
       setLoading(false);
     });
     return () => unsub();
   }, [seasonId]);
-  return { games, loading };
+  return { games, deletedGames, loading };
 }

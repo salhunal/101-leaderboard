@@ -6,10 +6,11 @@ import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSeasons } from '@/hooks/useSeasons';
 import { useSettings } from '@/hooks/useSettings';
-import { isRankedPosition, normalizePlayerName, RANKED_PLAYER_COUNT, todayISO } from '@/lib/scoring';
+import { FIXED_POINTS, formatDate, getMonthYearLabel, isRankedPosition, normalizePlayerName, RANKED_PLAYER_COUNT, todayISO } from '@/lib/scoring';
+import { editGame } from '@/lib/gameRecords';
 import { db, auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
 const ACCENT_COLORS = [
   { label: 'İndigo', value: '#6366f1' },
@@ -46,7 +47,8 @@ function AdminContent({ editId }) {
 
   const [date, setDate] = useState(todayISO);
   const [selectedSeason, setSelectedSeason] = useState('');
-  const [originalOrder, setOriginalOrder] = useState(null);
+  const [editSnapshot, setEditSnapshot] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [rankOrder, setRankOrder] = useState([]); // index = sıra-1, value = oyuncu adı
   const [note, setNote] = useState('');
   const selectablePlayers = editId
@@ -60,20 +62,20 @@ function AdminContent({ editId }) {
   }, [settings]);
 
   useEffect(() => {
-    if (!editId || originalOrder) return;
+    if (!editId || editSnapshot) return;
     const game = games.find((g) => g.id === editId);
     if (!game) return;
 
     const ordered = game.players
       .filter((player) => isRankedPosition(player.rank))
-      .sort((a, b) => a.rank - b.rank)
-      .map((player) => player.name);
+      .sort((a, b) => a.rank - b.rank);
     setDate(game.date);
     setNote(game.note || '');
     setSelectedSeason(game.seasonId || '');
-    setOriginalOrder(ordered);
-    setRankOrder(ordered);
-  }, [editId, games, originalOrder]);
+    const order = ordered.map((player) => player.name);
+    setEditSnapshot({ order, players: ordered, revision: game.revision ?? 0 });
+    setRankOrder(order);
+  }, [editId, games, editSnapshot]);
 
   function showToast(msg) {
     setToast(msg);
@@ -90,7 +92,8 @@ function AdminContent({ editId }) {
     }
   }
 
-  async function handleSave() {
+  function prepareSave() {
+    const originalOrder = editSnapshot?.order;
     if (saving || (editId && !originalOrder)) return;
     if (!date) {
       showToast('Maç tarihini seçmelisin!');
@@ -115,24 +118,24 @@ function AdminContent({ editId }) {
       showToast('Oyuncu listesi değişti. Seçimini kontrol et.');
       return;
     }
-    setSaving(true);
     const gamePlayers = rankOrder.map((name, i) => ({ name, rank: i + 1 }));
+    setPreview({
+      players: orderChanged ? gamePlayers : editSnapshot.players,
+      fields: { date, ...(orderChanged && { players: gamePlayers }), note, seasonId: selectedSeason || null },
+    });
+  }
+
+  async function handleSave() {
+    if (saving || !preview) return;
+    setSaving(true);
     try {
       if (editId) {
-        await updateDoc(doc(db, 'games', editId), {
-          date,
-          ...(orderChanged && { players: gamePlayers }),
-          note,
-          seasonId: selectedSeason || null,
-        });
+        await editGame(editId, editSnapshot.revision, preview.fields);
         showToast('Oyun güncellendi ✓');
         router.push('/history');
       } else {
         await addDoc(collection(db, 'games'), {
-          date,
-          players: gamePlayers,
-          note,
-          seasonId: selectedSeason || null,
+          ...preview.fields,
           createdAt: serverTimestamp(),
         });
         showToast('Oyun eklendi ✓');
@@ -140,6 +143,7 @@ function AdminContent({ editId }) {
         setRankOrder([]);
         setNote('');
       }
+      setPreview(null);
     } catch (err) {
       showToast('Hata: ' + err.message);
     }
@@ -471,14 +475,35 @@ function AdminContent({ editId }) {
               }}
             />
           </div>
-          <button
-            onClick={handleSave}
-            disabled={saving || Boolean(editId && !originalOrder)}
-            className="w-full py-3 rounded-xl font-semibold"
-            style={{ background: 'var(--accent)', color: '#fff', opacity: saving ? 0.6 : 1 }}
-          >
-            {saving ? 'Kaydediliyor...' : editId ? 'Güncelle' : 'Oyunu Kaydet'}
-          </button>
+          {preview ? (
+            <section aria-labelledby="match-preview-title" className="p-4 rounded-xl" style={{ background: 'var(--surface2)' }}>
+              <h2 id="match-preview-title" className="font-semibold mb-2">Maç önizlemesi</h2>
+              <p className="text-sm">{formatDate(preview.fields.date)} · {getMonthYearLabel(preview.fields.date)} sıralamasına eklenecek</p>
+              <ul className="my-3 space-y-1 text-sm">
+                {preview.players.map(({ name, rank }, index) => (
+                  <li key={index} className="flex justify-between gap-2">
+                    <span>{rank}. {name}</span><span>{FIXED_POINTS[rank]} puan</span>
+                  </li>
+                ))}
+              </ul>
+              {preview.fields.note && <p className="text-sm mb-3 break-words">{preview.fields.note}</p>}
+              <div className="flex gap-2">
+                <button type="button" disabled={saving} onClick={() => setPreview(null)} className="px-3 py-2 rounded-lg text-sm" style={{ background: 'var(--surface)' }}>Düzenle</button>
+                <button type="button" disabled={saving} onClick={handleSave} className="flex-1 px-3 py-2 rounded-lg text-sm font-semibold" style={{ background: 'var(--accent)', color: '#fff' }}>
+                  {saving ? 'Kaydediliyor...' : editId ? 'Güncellemeyi onayla' : 'Maçı kaydet'}
+                </button>
+              </div>
+            </section>
+          ) : (
+            <button
+              onClick={prepareSave}
+              disabled={Boolean(editId && !editSnapshot)}
+              className="w-full py-3 rounded-xl font-semibold"
+              style={{ background: 'var(--accent)', color: '#fff' }}
+            >
+              Maçı önizle
+            </button>
+          )}
           {editId && (
             <button
               onClick={() => router.push('/history')}
