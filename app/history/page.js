@@ -60,7 +60,7 @@ export default function HistoryPage() {
                         style={{ background: RANK_COLORS[p.rank] || '#475569' }}
                       />
                       <span style={{ color: RANK_COLORS[p.rank] }} className="font-medium">
-                        {p.rank}.
+                        {Number(p.rank) === 5 ? 'Yedek' : `${p.rank}.`}
                       </span>
                       <span>{p.name}</span>
                     </div>
