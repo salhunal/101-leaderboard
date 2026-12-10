@@ -4,7 +4,6 @@ import {
   collection,
   onSnapshot,
   addDoc,
-  deleteDoc,
   doc,
   updateDoc,
   orderBy,
@@ -29,13 +28,13 @@ export function usePlayers() {
     await addDoc(collection(db, 'players'), { name, createdAt: Date.now(), photoURL: null });
   }
 
-  async function removePlayer(id) {
-    await deleteDoc(doc(db, 'players', id));
+  async function setPlayerArchived(id, archived) {
+    await updateDoc(doc(db, 'players', id), { archived });
   }
 
   async function updatePlayerPhoto(playerId, url) {
     await updateDoc(doc(db, 'players', playerId), { photoURL: url || null });
   }
 
-  return { players, loading, addPlayer, removePlayer, updatePlayerPhoto };
+  return { players, loading, addPlayer, setPlayerArchived, updatePlayerPhoto };
 }
