@@ -6,7 +6,7 @@ import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSeasons } from '@/hooks/useSeasons';
 import { useSettings } from '@/hooks/useSettings';
-import { FIXED_POINTS, formatDate, getMonthYearLabel, isRankedPosition, normalizePlayerName, RANKED_PLAYER_COUNT, todayISO } from '@/lib/scoring';
+import { FIXED_POINTS, formatDate, getMonthDateRange, getMonthYearLabel, isRankedPosition, normalizePlayerName, RANKED_PLAYER_COUNT, todayISO } from '@/lib/scoring';
 import { editGame } from '@/lib/gameRecords';
 import { db, auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
@@ -22,7 +22,12 @@ const ACCENT_COLORS = [
   { label: 'Pembe', value: '#ec4899' },
 ];
 
-function AdminContent({ editId }) {
+function newMatchDate(range) {
+  const today = todayISO();
+  return range && (today < range.min || today > range.max) ? '' : today;
+}
+
+function AdminContent({ editId, monthRange }) {
   const { isAdmin, loading: authLoading } = useAuth();
   const { games } = useGames();
   const { players, loading: playersLoading, addPlayer, setPlayerArchived, updatePlayerPhoto } = usePlayers();
@@ -45,7 +50,7 @@ function AdminContent({ editId }) {
   const [sitePassword, setSitePassword] = useState('');
   const [photoURLs, setPhotoURLs] = useState({});
 
-  const [date, setDate] = useState(todayISO);
+  const [date, setDate] = useState(() => newMatchDate(monthRange));
   const [selectedSeason, setSelectedSeason] = useState('');
   const [editSnapshot, setEditSnapshot] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -99,6 +104,10 @@ function AdminContent({ editId }) {
       showToast('Maç tarihini seçmelisin!');
       return;
     }
+    if (monthRange && (date < monthRange.min || date > monthRange.max)) {
+      showToast(`Tarihi ${getMonthYearLabel(monthRange.min)} içinden seçmelisin.`);
+      return;
+    }
     const orderChanged = !originalOrder ||
       rankOrder.length !== originalOrder.length ||
       rankOrder.some((name, index) => name !== originalOrder[index]);
@@ -139,7 +148,7 @@ function AdminContent({ editId }) {
           createdAt: serverTimestamp(),
         });
         showToast('Oyun eklendi ✓');
-        setDate(todayISO());
+        setDate(newMatchDate(monthRange));
         setRankOrder([]);
         setNote('');
       }
@@ -295,12 +304,15 @@ function AdminContent({ editId }) {
             {editId ? 'Oyunu Düzenle' : 'Yeni Oyun'}
           </p>
           <div className="mb-4">
-            <label className="text-xs block mb-2" style={{ color: 'var(--muted)' }}>
+            <label htmlFor="match-date" className="text-xs block mb-2" style={{ color: 'var(--muted)' }}>
               Maç Tarihi
             </label>
             <input
+              id="match-date"
               type="date"
               value={date}
+              min={monthRange?.min}
+              max={monthRange?.max}
               onChange={(e) => setDate(e.target.value)}
               className="w-full px-4 py-3 rounded-xl text-sm"
               style={{
@@ -309,6 +321,7 @@ function AdminContent({ editId }) {
                 color: 'var(--text)',
               }}
             />
+            {monthRange && <p className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>{getMonthYearLabel(monthRange.min)} sıralamasına maç ekliyorsun.</p>}
           </div>
           {seasons.length > 0 && (
             <div className="mb-4">
@@ -751,8 +764,10 @@ function AdminContent({ editId }) {
 }
 
 function AdminRoute() {
-  const editId = useSearchParams().get('edit');
-  return <AdminContent key={editId ?? 'new'} editId={editId} />;
+  const search = useSearchParams();
+  const editId = search.get('edit');
+  const monthRange = editId ? null : getMonthDateRange(search.get('ay'));
+  return <AdminContent key={editId ? `edit:${editId}` : `new:${monthRange?.min ?? ''}`} editId={editId} monthRange={monthRange} />;
 }
 
 export default function AdminPage() {

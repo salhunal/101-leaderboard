@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useAuth } from '@/hooks/useAuth';
 import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSettings } from '@/hooks/useSettings';
@@ -47,6 +48,7 @@ function Avatar({ name, photoURL, sizePx = 48, borderColor = 'var(--border)', ex
 }
 
 export default function LeaderboardPage() {
+  const { isAdmin } = useAuth();
   const { games, loading: gLoading } = useGames();
   const { players, loading: pLoading } = usePlayers();
   const { settings } = useSettings();
@@ -153,7 +155,20 @@ export default function LeaderboardPage() {
         </div>
       )}
 
-      <MonthFilter games={games} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} />
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <MonthFilter games={games} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} />
+        </div>
+        {isAdmin && (
+          <Link
+            href={{ pathname: '/admin', query: selectedMonth === 'all' ? {} : { ay: selectedMonth } }}
+            className="mb-4 inline-flex min-h-9 shrink-0 items-center px-3 rounded-lg text-sm font-semibold whitespace-nowrap focus-visible:outline focus-visible:outline-2"
+            style={{ background: 'var(--accent)', color: '#fff' }}
+          >
+            + Maç ekle
+          </Link>
+        )}
+      </div>
       {monthBoard.length > 0 && (
         <section className="mb-4 rounded-2xl p-4" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
           <h2 className="font-semibold mb-2">{getMonthYearLabel(`${thisMonth}-01`)} özeti</h2>
