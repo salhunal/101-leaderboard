@@ -5,7 +5,7 @@ import { useGames } from '@/hooks/useGames';
 import { usePlayers } from '@/hooks/usePlayers';
 import { useSettings } from '@/hooks/useSettings';
 import MonthFilter from '@/components/MonthFilter';
-import { sortedLeaderboard, calcBadges, calcScores, gamesForMonth, getMonthYearLabel, todayISO } from '@/lib/scoring';
+import { sortedLeaderboard, calcBadges, calcScores, gamesForMonth, getMonthlyLastPlace, getMonthYearLabel, todayISO } from '@/lib/scoring';
 import { useState } from 'react';
 
 const RANK_STYLES = {
@@ -78,13 +78,16 @@ export default function LeaderboardPage() {
       const avgB = monthScores[b].total > 0 ? monthScores[b].pts / monthScores[b].total : 0;
       return avgA - avgB;
     });
-  const monthLoser = monthBoard[0];
+  const monthLast = getMonthlyLastPlace(monthScores);
   const monthWinner = monthBoard[monthBoard.length - 1];
+  const showWinner = monthLast.equalAverage.length < monthBoard.length;
   const monthName = getMonthYearLabel(`${thisMonth}-01`).split(' ')[0];
   const mostPlayed = Math.max(0, ...monthBoard.map((name) => monthScores[name].total));
   const longestStreak = Math.max(0, ...monthBoard.map((name) => monthScores[name].maxStreak));
   const mostPlayedNames = monthBoard.filter((name) => monthScores[name].total === mostPlayed);
   const streakNames = monthBoard.filter((name) => monthScores[name].maxStreak === longestStreak);
+  const averageFormat = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
+  const rateFormat = new Intl.NumberFormat('tr-TR', { style: 'percent', maximumFractionDigits: 1 });
 
   function getPhoto(name) {
     return players.find((p) => p.name === name)?.photoURL || null;
@@ -103,9 +106,9 @@ export default function LeaderboardPage() {
       </div>
 
       {/* Ayın kartları */}
-      {monthGames.length > 0 && monthWinner && monthLoser && monthWinner !== monthLoser && (
-        <div className="grid grid-cols-2 gap-3 mb-5">
-          <div
+      {monthBoard.length > 1 && (
+        <div className={`grid gap-3 mb-5 ${showWinner ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {showWinner && <div
             className="rounded-2xl p-4 flex flex-col items-center text-center"
             style={{
               background: 'linear-gradient(135deg, #451a03, #78350f)',
@@ -126,32 +129,49 @@ export default function LeaderboardPage() {
             <p className="text-xs mt-0.5" style={{ color: '#fbbf24' }}>
               {monthScores[monthWinner]?.pts} puan
             </p>
-          </div>
-          <div
+          </div>}
+          <section
             className="rounded-2xl p-4 flex flex-col items-center text-center"
-            style={{
-              background: 'linear-gradient(135deg, #1a0505, #450a0a)',
-              border: '2px solid #ef4444',
-            }}
+            style={{ background: 'linear-gradient(135deg, #1a0505, #450a0a)', border: '2px solid #ef4444' }}
           >
-            <p className="text-xs font-bold mb-2" style={{ color: '#ef4444' }}>
-              {monthName.toLocaleUpperCase('tr-TR')} KÖTÜSÜ 😳
+            <h2 className="text-xs font-bold mb-2" style={{ color: '#fca5a5' }}>
+              {monthName} Ayı {monthLast.last.length > 1 ? 'Ortak Sonuncuları' : 'Sonuncusu'}
+            </h2>
+            <ul className="flex flex-wrap justify-center gap-2">
+              {monthLast.last.map((player) => (
+                <li key={player.name} className="flex flex-col items-center">
+                  <Avatar name={player.name} photoURL={getPhoto(player.name)} sizePx={monthLast.last.length > 1 ? 40 : 64} borderColor="#ef4444" />
+                  <span className="font-bold text-sm mt-1 break-all">{player.name}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs mt-1" style={{ color: '#fca5a5' }}>
+              {averageFormat.format(monthLast.last[0].pts / monthLast.last[0].total)} puan/maç
             </p>
-            <div className="relative" style={{ marginBottom: '8px' }}>
-              <Avatar
-                name={monthLoser}
-                photoURL={getPhoto(monthLoser)}
-                sizePx={64}
-                borderColor="#ef4444"
-                extraStyle={{ filter: 'grayscale(40%)' }}
-              />
-              <span className="absolute -top-1 -right-1 text-lg">😭</span>
+          </section>
+          {(monthLast.equalAverage.length > 1 || monthLast.roundedAverageTies.length > 0) && (
+            <div className={`rounded-xl px-3 py-2 text-xs ${showWinner ? 'col-span-2' : ''}`} style={{ background: 'var(--surface2)', color: 'var(--text)' }}>
+              {monthLast.equalAverage.length > 1 ? (
+                <>
+                  <p>{monthLast.last.length > 1
+                    ? 'Ortalaması en düşük olanlar arasında dördüncü bitirme oranı da eşit olan oyuncular son sırayı paylaşıyor.'
+                    : 'Ortalama eşit olduğu için dördüncü bitirme oranı daha yüksek olan oyuncu sonuncu.'}</p>
+                  <p className="mt-1" style={{ color: 'var(--muted)' }}>
+                    {monthLast.equalAverage.map((player) => `${player.name} ${rateFormat.format(player.lasts / player.total)} (${player.lasts}/${player.total})`).join(' · ')}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>Tabloda ortalamalar aynı görünüyor. Sonuncu, yuvarlama öncesinde ortalaması daha düşük olan oyuncu.</p>
+                  <p className="mt-1" style={{ color: 'var(--muted)' }}>
+                    {[monthLast.last[0], ...monthLast.roundedAverageTies].map((player) =>
+                      `${player.name} ${averageFormat.format(player.pts / player.total)} (${player.pts}/${player.total})`
+                    ).join(' · ')}
+                  </p>
+                </>
+              )}
             </div>
-            <p className="font-bold text-sm mt-1">{monthLoser}</p>
-            <p className="text-xs mt-0.5" style={{ color: '#fca5a5' }}>
-              {monthScores[monthLoser]?.pts} puan
-            </p>
-          </div>
+          )}
         </div>
       )}
 
@@ -185,6 +205,14 @@ export default function LeaderboardPage() {
         </section>
       )}
 
+      <div className="mb-3">
+        <h2 className="font-semibold">Sıralama</h2>
+        <details className="text-sm" style={{ color: 'var(--muted)' }}>
+          <summary className="cursor-pointer underline underline-offset-2">Nasıl hesaplanıyor?</summary>
+          <p className="mt-1">Sıralama, maç başına ortalama puana göre yapılır. Tablodaki ortalamalar bir ondalık basamağa yuvarlanır.</p>
+          <p className="mt-1">Ayın sonuncusu yuvarlama öncesindeki en düşük ortalamaya göre belirlenir. Eşitlikte dördüncü bitirme oranı daha yüksek olan sonuncudur. Bu oran da eşitse sonunculuk paylaşılır.</p>
+        </details>
+      </div>
       {board.length === 0 ? (
         <div className="text-center mt-10" style={{ color: 'var(--muted)' }}>
           <p className="text-4xl mb-3">🃏</p>
